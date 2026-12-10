@@ -1,6 +1,6 @@
 {
-  "name": "学习进度",
-  "short_name": "学习进度",
+  "name": "MyLesson",
+  "short_name": "MyLesson",
   "description": "按学期管理课程、任务与复习计划",
   "lang": "zh-CN",
   "start_url": "./index.html",
