@@ -455,6 +455,31 @@
       out.deviations = out.deviations.filter(function (d) { return !d.priority || d.priority === g.priority; });
     }
     if (g.range === "week") out.loadByDate = out.loadByDate.slice(0, 7);
+
+    // 今日建议按课程汇总：只给课程与任务总结，不展开任务标题与任务点
+    var tgMap = {}, tgOrder = [];
+    out.todayItems.forEach(function (x) {
+      var cid = x.task.course_id;
+      if (!tgMap[cid]) {
+        var c = st.courses.filter(function (y) { return y.id === cid; })[0] || {};
+        tgMap[cid] = { id: cid, name: c.name || "未命名课程", code: c.code || "",
+          taskCount: 0, hours: 0, donePoints: 0, totalPoints: 0, reqIds: {} };
+        tgOrder.push(cid);
+      }
+      var g2 = tgMap[cid];
+      g2.taskCount += 1;
+      g2.hours += x.hours;
+      var pr = LP.taskProgress(st, x.task.id);
+      g2.donePoints += pr.done;
+      g2.totalPoints += pr.total;
+      g2.reqIds[x.task.requirement_id] = true;
+    });
+    out.todayByCourse = tgOrder.map(function (cid) {
+      var g2 = tgMap[cid];
+      return { id: g2.id, name: g2.name, code: g2.code, taskCount: g2.taskCount,
+        hours: LP.hours(g2.hours), donePoints: g2.donePoints, totalPoints: g2.totalPoints,
+        pct: LP.pct(g2.donePoints, g2.totalPoints), moduleCount: Object.keys(g2.reqIds).length };
+    });
     return out;
   };
 

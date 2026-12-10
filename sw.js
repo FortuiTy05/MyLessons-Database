@@ -1,8 +1,8 @@
 // 离线外壳与通知接收端
-const CACHE = "study-planner-v1";
+const CACHE = "study-planner-v2";
 const SHELL = [
-  "./", "./index.html", "./app.css", "./lib.js", "./seed.js", "./app.js",
-  "./manifest.webmanifest", "./icon.svg",
+  "./", "./index.html", "./app.css", "./lib.js", "./seed.js", "./cloud.js",
+  "./config.js", "./app.js", "./manifest.webmanifest", "./icon.svg",
 ];
 
 self.addEventListener("install", (e) => {

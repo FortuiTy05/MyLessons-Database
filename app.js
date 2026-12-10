@@ -34,7 +34,7 @@
     if (LP.isReadOnly(st)) { toast("这个学期已归档，不能修改"); return false; }
     return true;
   }
-  function commit() { LP.commit(st); render(); }
+  function commit() { LP.commit(st); LP.cloud.schedulePush(st); render(); }
   function semCourse(sem) {
     return st.courses.filter(function (c) { return c.semester_id === sem.id; })[0] || null;
   }
@@ -119,21 +119,20 @@
         '<div class="kpi-label">' + esc(k.label) + "</div></div>";
     }).join("") + "</div>";
 
-    // 今日建议
+    // 今日建议：按课程汇总，只显示课程与任务总结，不展开任务细节
     html += '<div class="section"><div class="section-head"><h2>今日建议</h2>' +
       '<span class="hint">' + fmt(m.today) + " · 按当前计划生成</span></div>";
-    if (!m.todayItems.length) html += '<div class="empty">今天没有安排任务。</div>';
-    else html += m.todayItems.map(function (x) {
-      var t = x.task, pr = LP.taskProgress(st, t.id);
-      var req = LP.requirementOf(st, t.requirement_id);
+    if (!m.todayByCourse.length) html += '<div class="empty">今天没有安排任务。</div>';
+    else html += m.todayByCourse.map(function (g) {
       return '<div class="today-group"><div class="row"><div class="row-main">' +
-        '<div class="row-title">' + esc(t.title) + "</div>" +
-        '<div class="row-note">' + esc(req ? req.title : "") + " · " + t.estimated_hours +
-        " 小时 · " + priText(t) + "</div></div>" +
-        '<div class="row-side"><span class="row-num">' + pr.done + " / " + pr.total + "</span>" +
-        '<button class="link link-muted" data-act="open-task" data-id="' + esc(t.id) + '">查看任务' +
+        '<div class="row-title">' + esc(g.name) + "</div>" +
+        '<div class="row-note">今日 ' + g.taskCount + " 个任务 · 共 " + g.hours +
+        " 小时 · 涉及 " + g.moduleCount + " 个模块 · 任务点 " +
+        g.donePoints + " / " + g.totalPoints + "</div></div>" +
+        '<div class="row-side">' +
+        '<button class="link link-muted" data-act="go-course-tasks" data-id="' + esc(g.id) + '">查看任务' +
         icon("chevron", "ic-sm") + "</button></div></div>" +
-        LP.pointsOf(st, t.id).map(pointRow).join("") + "</div>";
+        bar(g.pct) + "</div>";
     }).join("");
     html += "</div>";
 
@@ -537,7 +536,9 @@
       icon("copy", "ic-sm") + "复制</button>" +
       '<button class="btn" data-act="reset-token"' + (url ? "" : " disabled") + ">" +
       icon("refresh", "ic-sm") + "重置令牌</button></div></div>" +
-      '<div class="tiny" style="margin-top:10px">订阅链接尚未生成。启用日历同步后，这里会出现链接与重置入口。</div></div>';
+      '<div class="tiny" style="margin-top:10px">' +
+      (url ? "订阅是单向的：日历里的改动不会写回计划。" : "订阅链接尚未生成。") +
+      "</div></div>";
 
     html += '<div class="section"><div class="section-head"><h2>数据</h2>' +
       '<span class="hint">导入会新增或替换一个学期的课程</span></div>' +
@@ -567,6 +568,11 @@
       '<div class="desc">清空当前勾选与改期，回到 MISY262 试用包</div></div>' +
       '<div class="control"><button class="btn" data-act="reset-data">' + icon("refresh", "ic-sm") +
       "恢复</button></div></div></div>";
+    var u = LP.cloud.currentUser();
+    html += '<div class="section"><div class="section-head"><h2>账号</h2></div>' +
+      '<div class="setting-row"><div><div class="label">当前账号</div>' +
+      '<div class="desc">' + esc(u && u.email ? u.email : "") + "</div></div>" +
+      '<div class="control"><button class="btn" data-act="sign-out">退出登录</button></div></div></div>';
     return html;
   }
 
@@ -651,6 +657,43 @@
     }
     return '<div class="drawer-backdrop" data-act="close-drawer"></div>' +
       '<aside class="drawer-panel" role="dialog" aria-modal="true">' + body + "</aside>";
+  }
+
+  /* ---------------- 登录 ---------------- */
+  function loginMessage(err) {
+    if (!err) return "登录失败，请稍后重试";
+    var msg = String(err.message || "");
+    if (/fetch|network|Failed to fetch|timeout/i.test(msg)) return "无法连接，请稍后重试";
+    if (err.status === 400 || err.status === 401 || /credential|password|email|invalid/i.test(msg))
+      return "邮箱或密码不正确";
+    return "登录失败，请稍后重试";
+  }
+  function renderLogin(errMsg) {
+    var u = LP.cloud.currentUser();
+    $("#nav").innerHTML = "";
+    $("#filterbar").innerHTML = "";
+    $("#drawer").innerHTML = "";
+    $("#app").innerHTML = '<div class="login-wrap"><div class="login-inner">' +
+      "<h1>登录</h1>" +
+      '<div class="login-desc">登录后查看你的学习计划</div>' +
+      (errMsg ? '<div class="login-error">' + esc(errMsg) + "</div>" : "") +
+      '<label class="field"><span>邮箱</span><input type="email" id="loginEmail" autocomplete="username" value="' +
+      esc(u && u.email ? u.email : "") + '"></label>' +
+      '<label class="field"><span>密码</span><input type="password" id="loginPassword" autocomplete="current-password"></label>' +
+      '<button class="btn btn-primary" id="loginSubmit" data-act="login-submit">登录</button>' +
+      "</div></div>";
+  }
+  function boot() {
+    LP.cloud.init({
+      localState: st,
+      onState: function (next) { st = next; render(); },
+      onStatus: function (s) {
+        if (s === "signed-out") {
+          document.body.classList.add("is-signed-out");
+          renderLogin();
+        } else document.body.classList.remove("is-signed-out");
+      }
+    });
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -738,8 +781,24 @@
     var act = el.dataset.act, id = el.dataset.id;
 
     switch (act) {
+      case "login-submit": {
+        var em = ($("#loginEmail") || {}).value || "";
+        var pw = ($("#loginPassword") || {}).value || "";
+        var btn = $("#loginSubmit");
+        if (!em.trim() || !pw) { renderLogin("请填写邮箱和密码"); break; }
+        if (btn) btn.disabled = true;
+        LP.cloud.signIn(em.trim(), pw).then(function () {
+          document.body.classList.remove("is-signed-out");
+          render();
+          boot();
+        }).catch(function (err) { renderLogin(loginMessage(err)); });
+        break;
+      }
+      case "sign-out": LP.cloud.signOut().then(function () { location.reload(); }); break;
       case "nav": st.ui.page = el.dataset.k; st.ui.openTaskId = null; render(); break;
       case "go-import": st.ui.page = "p6"; render(); break;
+      case "go-course-tasks": st.ui.global.course = id; st.ui.page = "p3";
+        st.ui.openTaskId = null; render(); break;
       case "g-clear": st.ui.global = { course: "", priority: "", range: "all" }; render(); break;
       case "switch-sem": st.ui.semesterId = id; commit(); break;
       case "archive":
@@ -845,6 +904,7 @@
       case "reset-token": {
         if (!editable()) break;
         st.settings.ics_token = LP.uid();
+        st.settings.calendar_url = LP.cloud.calendarUrl(st.settings.ics_token);
         commit(); toast("订阅令牌已更新，需要在日历里重新订阅");
         break;
       }
@@ -852,11 +912,17 @@
       case "import-confirm":
         if (st.ui.importPreview && st.ui.importPreview.result.ok) mergeImport(st.ui.importPreview.obj);
         break;
-      case "reset-data":
+      case "reset-data": {
+        var keepToken = st.settings.ics_token;
+        var keepUrl = st.settings.calendar_url;
         LP.store.clear();
         st = LP.rebuild(SEED);
+        st.settings.ics_token = keepToken;
+        st.settings.calendar_url = keepUrl || LP.cloud.calendarUrl(keepToken);
+        LP.cloud.schedulePush(st);
         render(); toast("已恢复首批数据");
         break;
+      }
       default: break;
     }
   });
@@ -993,5 +1059,18 @@
     navigator.serviceWorker.register("./sw.js").catch(function () { /* noop */ });
   }
 
-  render();
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter") return;
+    if (e.target.id !== "loginEmail" && e.target.id !== "loginPassword") return;
+    var b = $("#loginSubmit");
+    if (b && !b.disabled) b.click();
+  });
+
+  if (!LP.cloud.hasSession()) {
+    document.body.classList.add("is-signed-out");
+    renderLogin();
+  } else {
+    render();
+    boot();
+  }
 })();

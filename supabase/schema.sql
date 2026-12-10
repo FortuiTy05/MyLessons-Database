@@ -48,6 +48,8 @@ create table public.materials (
   requirement_id uuid references public.requirements(id) on delete set null,
   kind text not null check (kind in ('exam_scope', 'past_paper', 'slides', 'assignment', 'dataset', 'guide', 'tool')),
   title text not null,
+  code text,
+  slides int,
   file_url text,
   storage_path text,
   note text
@@ -118,7 +120,8 @@ create table public.settings (
   demand_boost text not null default 'same_band_first',
   calendar_url text,
   term_start date,
-  term_end date
+  term_end date,
+  blocked_dates jsonb not null default '[]'::jsonb
 );
 create unique index settings_one_per_user on public.settings (user_id);
 
