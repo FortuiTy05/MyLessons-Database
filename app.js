@@ -741,7 +741,12 @@
   function boot() {
     LP.cloud.init({
       localState: st,
-      onState: function (next) { st = next; render(); },
+      onState: function (next, status) {
+        st = next;
+        render();
+        // 排程规则变更后，登录同步完成即把重排结果回写，保证日历订阅与当前计划一致
+        if (status === "synced") LP.cloud.schedulePush(st);
+      },
       onStatus: function (s) {
         if (s === "signed-out") {
           document.body.classList.add("is-signed-out");
