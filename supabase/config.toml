@@ -1,0 +1,7 @@
+project_id = "qdxzsfyycqxhfvppqcct"
+
+[functions.calendar-feed]
+verify_jwt = false
+
+[functions.daily-run]
+verify_jwt = false

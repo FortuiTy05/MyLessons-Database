@@ -1,0 +1,15 @@
+# 本地凭据与环境文件
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 命令行工具的本地状态
+supabase/.temp/
+supabase/.branches/
+
+# 依赖与系统文件
+node_modules/
+.DS_Store
+Thumbs.db
