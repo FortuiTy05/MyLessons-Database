@@ -809,7 +809,10 @@
         LP.cloud.updatePassword(np1).then(function () {
           toast("密码已更新");
           render();
-        }).catch(function () { toast("密码更新失败，请稍后重试"); });
+        }).catch(function (err) {
+          var msg = String((err && err.message) || "");
+          toast(/same_password|different/i.test(msg) ? "新密码不能与当前密码相同" : "密码更新失败，请稍后重试");
+        });
         break;
       }
       case "nav": st.ui.page = el.dataset.k; st.ui.openTaskId = null; render(); break;
