@@ -48,29 +48,58 @@
   var DELETE_ORDER = ["progress_snapshots", "plan_items", "task_points", "materials",
                       "tasks", "requirements", "courses", "semesters", "settings"];
 
+  /* ---------- 枚举归一（与数据库 check 约束对齐，避免整批写入被拒） ---------- */
+  var ENUM = {
+    semStatus: ["active", "archived"],
+    demand: ["high", "normal"],
+    reqType: ["scope", "knowledge", "chapter"],
+    matKind: ["exam_scope", "past_paper", "slides", "assignment", "dataset", "guide", "tool"],
+    taskStatus: ["todo", "doing", "done"],
+    priority: ["P0", "P1", "P2", "P3"],
+    source: ["auto", "manual"]
+  };
+  function pick(v, allowed, fallback) { return allowed.indexOf(v) >= 0 ? v : fallback; }
+  // 导入包可能使用自定义资料类型；未知值保守归入最接近的合法类别
+  var KIND_ALIAS = {
+    workbook: "dataset", starter: "dataset", case: "dataset", spreadsheet: "dataset",
+    video: "slides", lecture: "slides", pdf: "slides", slides_pdf: "slides",
+    notes: "guide", reading: "guide", handout: "guide", textbook: "guide"
+  };
+  function matKind(v) {
+    if (ENUM.matKind.indexOf(v) >= 0) return v;
+    return KIND_ALIAS[v] || "slides";
+  }
+  function chunks(list, size) {
+    var out = [];
+    for (var i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+    return out;
+  }
+
   /* ---------- 运行时状态 → 云端行 ---------- */
   C.toRows = function (st, uid) {
     var rows = {};
     rows.semesters = (st.semesters || []).map(function (x) {
       return { id: U(x.id), user_id: uid, name: x.name, start_date: x.start_date,
-               end_date: x.end_date, status: x.status || "active" };
+               end_date: x.end_date, status: pick(x.status, ENUM.semStatus, "active") };
     });
     rows.courses = (st.courses || []).map(function (x) {
       return { id: U(x.id), user_id: uid, semester_id: U(x.semester_id),
-               name: x.name, code: x.code || "", demand_level: x.demand_level || "normal",
+               name: x.name, code: x.code || "",
+               demand_level: pick(x.demand_level, ENUM.demand, "normal"),
                exam_date: x.exam_date || null, color: x.color || null };
     });
     rows.requirements = (st.requirements || []).map(function (x) {
       return { id: U(x.id), user_id: uid, course_id: U(x.course_id),
                parent_id: x.parent_id ? U(x.parent_id) : null,
-               type: x.type || "scope", title: x.title, sort_order: x.sort_order || 0 };
+               type: pick(x.type, ENUM.reqType, "scope"), title: x.title,
+               sort_order: x.sort_order || 0 };
     });
     rows.materials = (st.materials || []).map(function (x) {
       return { id: U(x.id), user_id: uid,
                semester_id: x.semester_id ? U(x.semester_id) : null,
                course_id: x.course_id ? U(x.course_id) : null,
                requirement_id: x.requirement_id ? U(x.requirement_id) : null,
-               kind: x.kind || "slides", title: x.title || "",
+               kind: matKind(x.kind), title: x.title || "",
                code: x.code || "", slides: x.slides == null ? null : Number(x.slides),
                file_url: x.file_url || "", storage_path: x.storage_path || null,
                note: x.note || "" };
@@ -80,9 +109,9 @@
                course_id: U(x.course_id),
                requirement_id: x.requirement_id ? U(x.requirement_id) : null,
                title: x.title, note: x.note || "", due_date: x.due_date,
-               status: x.status || "todo",
-               priority_suggested: x.priority_suggested || "P3",
-               priority_manual: x.priority_manual || null,
+               status: pick(x.status, ENUM.taskStatus, "todo"),
+               priority_suggested: pick(x.priority_suggested, ENUM.priority, "P3"),
+               priority_manual: ENUM.priority.indexOf(x.priority_manual) >= 0 ? x.priority_manual : null,
                priority_locked: !!x.priority_locked,
                completed_at: x.completed_at || null };
     });
@@ -102,7 +131,7 @@
     rows.plan_items = (st.plan_items || []).map(function (x) {
       return { id: U(x.id), user_id: uid, task_id: U(x.task_id),
                planned_start: x.planned_start, planned_end: x.planned_end,
-               source: x.source || "auto", locked: !!x.locked };
+               source: pick(x.source, ENUM.source, "auto"), locked: !!x.locked };
     });
     var s = st.settings || {};
     rows.settings = { id: U("settings-" + uid), user_id: uid,
@@ -301,26 +330,41 @@
     return st;
   };
 
-  /* ---------- 全量回写（数据量小，按外键顺序替换） ---------- */
+  /* ---------- 全量回写（按外键顺序替换，分批写入 + 整链重试） ---------- */
   C.push = function (st) {
     if (!session) return Promise.reject(authErr());
     var uid = session.user.id;
     var rows = C.toRows(st, uid);
-    return ensureSession().then(function () {
-      return DELETE_ORDER.reduce(function (chain, t) {
-        return chain.then(function () {
-          return req("/rest/v1/" + t + "?user_id=eq." + uid, "DELETE", undefined, "return=minimal");
-        });
-      }, Promise.resolve());
-    }).then(function () {
-      return TABLES.reduce(function (chain, t) {
-        return chain.then(function () {
-          var list = Array.isArray(rows[t]) ? rows[t] : [rows[t]];
-          if (!list.length) return null;
-          return req("/rest/v1/" + t, "POST", list, "return=minimal,resolution=ignore-duplicates");
-        });
-      }, Promise.resolve());
-    }).then(function () {
+    function writeAll() {
+      return ensureSession().then(function () {
+        return DELETE_ORDER.reduce(function (chain, t) {
+          return chain.then(function () {
+            return req("/rest/v1/" + t + "?user_id=eq." + uid, "DELETE", undefined, "return=minimal");
+          });
+        }, Promise.resolve());
+      }).then(function () {
+        return TABLES.reduce(function (chain, t) {
+          return chain.then(function () {
+            var list = Array.isArray(rows[t]) ? rows[t] : [rows[t]];
+            var parts = chunks(list.filter(Boolean), 200);
+            return parts.reduce(function (c2, part) {
+              return c2.then(function () {
+                return req("/rest/v1/" + t, "POST", part,
+                           "return=minimal,resolution=ignore-duplicates");
+              });
+            }, Promise.resolve());
+          });
+        }, Promise.resolve());
+      });
+    }
+    // 中途失败会留下半截数据；整链重试会先清空再重写，保证最终一致
+    function attempt(n) {
+      return writeAll().catch(function (e) {
+        if (n > 0) return attempt(n - 1);
+        throw e;
+      });
+    }
+    return attempt(2).then(function () {
       try { if (ls()) ls().removeItem(DIRTY_KEY); } catch (e) { /* noop */ }
       return { ok: true };
     }).catch(function (e) {
@@ -347,6 +391,17 @@
   }
 
   /* ---------- 启动 ---------- */
+  // 云端明显残缺（写入链中断）或勾选比本地少时，以本地为准回写，避免覆盖本地数据
+  function looksBroken(rows, local) {
+    if (!local) return false;
+    var ct = (rows.tasks || []).length, cp = (rows.task_points || []).length;
+    var lt = (local.tasks || []).length, lp = (local.task_points || []).length;
+    if (ct === 0 && lt > 0) return true;
+    if (cp === 0 && lp > 0) return true;
+    var cd = (rows.task_points || []).filter(function (x) { return !!x.done; }).length;
+    var ld = (local.task_points || []).filter(function (x) { return !!x.done; }).length;
+    return ld > cd;
+  }
   C.init = function (opts) {
     opts = opts || {};
     session = loadSession();
@@ -356,14 +411,33 @@
       .then(function (rows) {
         var seeded = C.seedIfEmpty(rows);
         if (seeded) return C.push(seeded).then(function () { return seeded; });
+        var dirty = false;
+        try { dirty = !!(ls() && ls().getItem(DIRTY_KEY) === "1"); } catch (e) { /* noop */ }
+        if (dirty || looksBroken(rows, opts.localState)) {
+          var loc = opts.localState;
+          if (loc) {
+            LP.schedule(loc);
+            LP.snapshot(loc);
+            LP.store.write(loc);
+            return C.push(loc).then(function () { return loc; });
+          }
+        }
         var st = C.fromRows(rows, opts.localState);
         LP.schedule(st);
         LP.snapshot(st);
         LP.store.write(st);
-        var dirty = false;
-        try { dirty = !!(ls() && ls().getItem(DIRTY_KEY) === "1"); } catch (e) { /* noop */ }
-        if (dirty) return C.push(opts.localState).then(function () { return opts.localState; });
         return st;
+      })
+      .then(function (st) {
+        // 排程规则变更后只回写一次，保证日历订阅与当前计划一致；成功才落标记
+        var key = "study-planner.reschedule.v2";
+        var done = false;
+        try { done = !!(ls() && ls().getItem(key) === "1"); } catch (e) { /* noop */ }
+        if (done || !st || !st.tasks || !st.tasks.length) return st;
+        return C.push(st).then(function () {
+          try { if (ls()) ls().setItem(key, "1"); } catch (e) { /* noop */ }
+          return st;
+        }, function () { return st; });
       })
       .then(function (st) { if (opts.onState) opts.onState(st, "synced"); })
       .catch(function (err) {
