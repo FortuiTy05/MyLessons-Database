@@ -572,7 +572,13 @@
     html += '<div class="section"><div class="section-head"><h2>账号</h2></div>' +
       '<div class="setting-row"><div><div class="label">当前账号</div>' +
       '<div class="desc">' + esc(u && u.email ? u.email : "") + "</div></div>" +
-      '<div class="control"><button class="btn" data-act="sign-out">退出登录</button></div></div></div>';
+      '<div class="control"><button class="btn" data-act="sign-out">退出登录</button></div></div>' +
+      '<div class="setting-row"><div><div class="label">设置新密码</div>' +
+      '<div class="desc">至少 6 位；保存后下次登录使用新密码</div></div>' +
+      '<div class="control pwd-control">' +
+      '<input type="password" id="newPassword" autocomplete="new-password" placeholder="新密码">' +
+      '<input type="password" id="newPassword2" autocomplete="new-password" placeholder="再输入一次">' +
+      '<button class="btn" data-act="change-password">保存</button></div></div></div>';
     return html;
   }
 
@@ -795,6 +801,17 @@
         break;
       }
       case "sign-out": LP.cloud.signOut().then(function () { location.reload(); }); break;
+      case "change-password": {
+        var np1 = ($("#newPassword") || {}).value || "";
+        var np2 = ($("#newPassword2") || {}).value || "";
+        if (np1.length < 6) { toast("密码至少 6 位"); break; }
+        if (np1 !== np2) { toast("两次输入的密码不一致"); break; }
+        LP.cloud.updatePassword(np1).then(function () {
+          toast("密码已更新");
+          render();
+        }).catch(function () { toast("密码更新失败，请稍后重试"); });
+        break;
+      }
       case "nav": st.ui.page = el.dataset.k; st.ui.openTaskId = null; render(); break;
       case "go-import": st.ui.page = "p6"; render(); break;
       case "go-course-tasks": st.ui.global.course = id; st.ui.page = "p3";
