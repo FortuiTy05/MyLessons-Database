@@ -97,7 +97,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     "PRODID:-//Study Planner//Calendar Feed//ZH",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    "X-WR-CALNAME:学习进度",
+    "X-WR-CALNAME:MyLesson",
     "X-WR-TIMEZONE:Asia/Shanghai",
   ];
 
