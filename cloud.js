@@ -276,6 +276,11 @@
       method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + tok }
     }).then(function () {}, function () {});
   };
+  C.updatePassword = function (pw) {
+    return ensureSession().then(function () {
+      return req("/auth/v1/user", "PUT", { password: pw });
+    });
+  };
 
   /* ---------- 拉取与首批数据 ---------- */
   C.pull = function () {
