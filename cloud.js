@@ -416,6 +416,13 @@
         if (dirty || looksBroken(rows, opts.localState)) {
           var loc = opts.localState;
           if (loc) {
+            // 以本地为准回写时保留云端订阅令牌，避免本地随机值让已订阅的日历链接失效
+            if (rows.settings && rows.settings.ics_token) {
+              loc.settings = loc.settings || {};
+              loc.settings.ics_token = rows.settings.ics_token;
+              loc.settings.calendar_url = rows.settings.calendar_url ||
+                                          C.calendarUrl(rows.settings.ics_token);
+            }
             LP.schedule(loc);
             LP.snapshot(loc);
             LP.store.write(loc);
