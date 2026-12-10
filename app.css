@@ -196,7 +196,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .gantt-bar.late { background: var(--danger); }
 .gantt-empty { color: var(--ink3); font-size: 12px; }
 
-/* ---------- 负载柱 ---------- */
+/* ---------- 每日任务点柱（虚线为平均对照线，不是上限） ---------- */
 .load-chart { position: relative; display: flex; align-items: flex-end; gap: 8px;
   height: 132px; padding-top: 12px; border-bottom: 1px solid var(--line); }
 .cap-line { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line2);
