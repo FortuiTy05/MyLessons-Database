@@ -80,7 +80,6 @@
                course_id: U(x.course_id),
                requirement_id: x.requirement_id ? U(x.requirement_id) : null,
                title: x.title, note: x.note || "", due_date: x.due_date,
-               estimated_hours: Number(x.estimated_hours) || 0,
                status: x.status || "todo",
                priority_suggested: x.priority_suggested || "P3",
                priority_manual: x.priority_manual || null,
@@ -107,7 +106,6 @@
     });
     var s = st.settings || {};
     rows.settings = { id: U("settings-" + uid), user_id: uid,
-      daily_available_hours: Number(s.daily_available_hours) || 3,
       reminder_lead_minutes: s.reminder_lead_minutes == null ? 60 : Number(s.reminder_lead_minutes),
       ics_token: s.ics_token,
       priority_bands: s.priority_bands || { p0_max: 1, p1_max: 3, p2_max: 7 },
@@ -147,7 +145,7 @@
       tasks: arr("tasks").map(function (x) {
         return { id: x.id, semester_id: x.semester_id, course_id: x.course_id,
                  requirement_id: x.requirement_id || null, title: x.title, note: x.note || "",
-                 due_date: x.due_date, estimated_hours: Number(x.estimated_hours) || 0,
+                 due_date: x.due_date,
                  status: x.status || "todo", priority_suggested: x.priority_suggested || "P3",
                  priority_manual: x.priority_manual || null, priority_locked: !!x.priority_locked,
                  completed_at: x.completed_at || null };
@@ -169,7 +167,6 @@
       }),
       blocked_dates: Array.isArray(set.blocked_dates) ? set.blocked_dates : [],
       settings: {
-        daily_available_hours: Number(set.daily_available_hours) || 3,
         reminder_lead_minutes: set.reminder_lead_minutes == null ? 60 : Number(set.reminder_lead_minutes),
         ics_token: set.ics_token || LP.uid(),
         priority_bands: set.priority_bands || { p0_max: 1, p1_max: 3, p2_max: 7 },
