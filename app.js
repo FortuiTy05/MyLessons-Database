@@ -38,6 +38,28 @@
   function semCourse(sem) {
     return st.courses.filter(function (c) { return c.semester_id === sem.id; })[0] || null;
   }
+  function semCourses(sem) {
+    return st.courses.filter(function (c) { return c.semester_id === sem.id; });
+  }
+  function courseKey(c) {
+    return String((c && (c.code || c.name)) || "").trim();
+  }
+  /* 导入去向：同名学期复用；学期内同代码/同名的课程视为同一门，只更新它 */
+  function importTarget(obj) {
+    var o = obj || {};
+    var c0 = o.course || {};
+    var semName = typeof o.semester === "string" ? o.semester : "";
+    var key = courseKey(c0);
+    var existing = st.semesters.filter(function (s) { return s.name === semName; })[0] || null;
+    var same = null;
+    if (existing && key) {
+      same = st.courses.filter(function (c) {
+        return c.semester_id === existing.id && courseKey(c) === key;
+      })[0] || null;
+    }
+    return { existing: existing, same: same, key: key,
+             semesterName: semName, courseName: String(c0.name || "") };
+  }
   function priText(t) {
     var p = LP.effectivePriority(t);
     return t.priority_locked && t.priority_manual ? p + " 手动" : p + " 建议";
@@ -98,8 +120,9 @@
 
   /* ---------------- P1 工作台 ---------------- */
   function pageP1(m) {
-    var course = semCourse(m.sem);
-    var exam = course ? course.exam_date : m.sem.end_date;
+    var courses = semCourses(m.sem);
+    var exams = courses.map(function (c) { return c.exam_date; }).filter(Boolean).sort();
+    var exam = exams[0] || m.sem.end_date; // 多课程时取最近的一门考试
     var left = LP.diffDays(m.today, exam);
     var kpi = [
       { v: m.pct, u: "%", label: "已完成 " + m.done + " / " + m.total + " 个任务点" },
@@ -110,7 +133,9 @@
     ];
 
     var html = '<div class="page-head"><div><h1>工作台</h1>' +
-      '<div class="sub">' + esc(m.sem.name) + " · 距考试 " + (left >= 0 ? left + " 天" : "已过 " + (-left) + " 天") +
+      '<div class="sub">' + esc(m.sem.name) +
+      (courses.length > 1 ? " · 共 " + courses.length + " 门课程 · 距最近考试 " : " · 距考试 ") +
+      (left >= 0 ? left + " 天" : "已过 " + (-left) + " 天") +
       "</div></div></div>";
 
     html += '<div class="kpi-row">' + kpi.map(function (k) {
@@ -183,7 +208,7 @@
 
   /* ---------------- P2 学期与课程 ---------------- */
   function pageP2(m) {
-    var course = semCourse(m.sem);
+    var courses = semCourses(m.sem);
     var ro = LP.isReadOnly(st);
     var html = '<div class="page-head"><div><h1>学期与课程</h1>' +
       '<div class="sub">按学期分开管理；归档后只读</div></div></div>';
@@ -207,29 +232,49 @@
         "</div></div>";
     }).join("") + "</div></div>";
 
-    if (!course) return html + '<div class="empty">这个学期还没有课程。</div>';
+    if (!courses.length) return html + '<div class="empty">这个学期还没有课程。</div>';
     var dis = ro ? " disabled" : "";
+    var multi = courses.length > 1;
     html += '<div class="section"><div class="section-head"><h2>课程</h2>' +
-      '<span class="hint">' + esc(course.code || "") + "</span></div>" +
-      '<div class="setting-row"><div><div class="label">' + esc(course.name) + "</div>" +
-      '<div class="desc">' + esc(course.scope_note || "考试范围：全部学习过的内容") + "</div></div></div>" +
-      '<div class="setting-row"><div><div class="label">考试日期</div>' +
-      '<div class="desc">安排与分析按这个日期计算</div></div><div class="control">' +
-      '<input type="date" data-act="set-exam" value="' + esc(course.exam_date) + '"' + dis + "></div></div>" +
-      '<div class="setting-row"><div><div class="label">课程需求</div>' +
-      '<div class="desc">较高的需求会让任务在同一优先级内排在前面</div></div><div class="control">' +
-      '<select data-act="set-demand"' + dis + '>' +
-      '<option value="normal"' + (course.demand_level === "normal" ? " selected" : "") + ">默认</option>" +
-      '<option value="high"' + (course.demand_level === "high" ? " selected" : "") + ">需求较高</option>" +
-      "</select></div></div></div>";
+      '<span class="hint">' + (multi ? courses.length + " 门" : esc(courses[0].code || "")) + "</span></div>";
+    if (!multi) {
+      var c0 = courses[0];
+      html += '<div class="setting-row"><div><div class="label">' + esc(c0.name) + "</div>" +
+        '<div class="desc">' + esc(c0.scope_note || "考试范围：全部学习过的内容") + "</div></div></div>" +
+        '<div class="setting-row"><div><div class="label">考试日期</div>' +
+        '<div class="desc">安排与分析按这个日期计算</div></div><div class="control">' +
+        '<input type="date" data-act="set-exam" data-id="' + esc(c0.id) + '" value="' +
+        esc(c0.exam_date || "") + '"' + dis + "></div></div>" +
+        '<div class="setting-row"><div><div class="label">课程需求</div>' +
+        '<div class="desc">较高的需求会让任务在同一优先级内排在前面</div></div><div class="control">' +
+        '<select data-act="set-demand" data-id="' + esc(c0.id) + '"' + dis + '>' +
+        '<option value="normal"' + (c0.demand_level === "normal" ? " selected" : "") + ">默认</option>" +
+        '<option value="high"' + (c0.demand_level === "high" ? " selected" : "") + ">需求较高</option>" +
+        "</select></div></div>";
+    } else {
+      html += courses.map(function (c) {
+        return '<div class="setting-row"><div><div class="label">' + esc(c.name) + "</div>" +
+          '<div class="desc">' + esc(c.code || "—") + " · " +
+          esc(c.scope_note || "考试范围：全部学习过的内容") + "</div></div>" +
+          '<div class="control"><span class="tiny">考试</span>' +
+          '<input type="date" data-act="set-exam" data-id="' + esc(c.id) + '" value="' +
+          esc(c.exam_date || "") + '"' + dis + '>' +
+          '<select data-act="set-demand" data-id="' + esc(c.id) + '"' + dis + '>' +
+          '<option value="normal"' + (c.demand_level === "normal" ? " selected" : "") + ">默认</option>" +
+          '<option value="high"' + (c.demand_level === "high" ? " selected" : "") + ">需求较高</option>" +
+          "</select></div></div>";
+      }).join("");
+    }
+    html += "</div>";
 
     // 考试范围
     html += '<div class="section"><div class="section-head"><h2>考试范围</h2>' +
       '<span class="hint">' + m.byRequirement.length + " 个模块</span></div>";
     html += '<div class="rows">' + m.byRequirement.map(function (q) {
       var ts = st.tasks.filter(function (t) { return t.requirement_id === q.id; });
+      var qc = multi ? st.courses.filter(function (c) { return c.id === q.course_id; })[0] : null;
       return '<div class="row"><div class="row-main"><div class="row-title">' + esc(q.title) + "</div>" +
-        '<div class="row-note">' + ts.length + " 个任务 · " + q.total + " 个任务点 · " + q.hours +
+        '<div class="row-note">' + (qc ? esc(qc.name) + " · " : "") + ts.length + " 个任务 · " + q.total + " 个任务点 · " + q.hours +
         ' 小时</div><div style="margin-top:9px;max-width:340px">' + bar(q.pct) + "</div></div>" +
         '<div class="row-side"><span class="row-num">' + q.pct + "%</span></div></div>";
     }).join("") + "</div></div>";
@@ -541,14 +586,22 @@
       "</div></div>";
 
     html += '<div class="section"><div class="section-head"><h2>数据</h2>' +
-      '<span class="hint">导入会新增或替换一个学期的课程</span></div>' +
+      '<span class="hint">同名学期的其他课程会保留</span></div>' +
       '<div class="setting-row"><div><div class="label">导入课程数据</div>' +
-      '<div class="desc">选择整理好的课程文件；同名学期会被替换，勾选与计划会重置</div></div>' +
+      '<div class="desc">选择整理好的课程文件；同名课程会被更新，其他课程及其勾选保持不变</div></div>' +
       '<div class="control"><input type="file" accept=".json,application/json" data-act="import-file"' + dis +
       "></div></div>";
     if (pv) {
+      var tg = importTarget(pv.obj || {});
+      var dest = !tg.existing ? "新建学期「" + (tg.semesterName || pv.name) + "」" :
+        (tg.same ? "更新「" + tg.courseName + "」" : "加入「" + tg.semesterName + "」");
+      var kept = tg.existing ? st.courses.filter(function (c) {
+        return c.semester_id === tg.existing.id;
+      }).length : 0;
       html += '<div class="preview-box" style="margin-top:16px">' +
         '<div class="line"><span class="k">学期</span><span>' + esc(pv.name) + "</span></div>" +
+        '<div class="line"><span class="k">归属</span><span>' + esc(dest) +
+        (tg.existing ? " · 当前 " + kept + " 门课程，其余保留" : "") + "</span></div>" +
         '<div class="line"><span class="k">规模</span><span>' + pv.result.summary.modules + " 个模块 · " +
         pv.result.summary.tasks + " 个任务 · " + pv.result.summary.points + " 个任务点 · " +
         pv.result.summary.hours + " 小时</span></div>";
@@ -592,13 +645,18 @@
 
     if (id === "new") {
       var sem = LP.activeSemester(st);
+      var semCs = semCourses(sem);
+      var semCids = {};
+      semCs.forEach(function (c) { semCids[c.id] = true; });
       body = '<div class="drawer-head"><h2>新建任务</h2>' +
         '<button class="btn btn-quiet" data-act="close-drawer" aria-label="关闭">' + icon("x") + "</button></div>" +
         '<div class="drawer-grid">' +
         '<label class="field"><span>任务名称</span><input type="text" id="nt-title"></label>' +
         '<label class="field"><span>所属范围</span><select id="nt-req">' +
-        st.requirements.map(function (r) {
-          return '<option value="' + esc(r.id) + '">' + esc(r.title) + "</option>";
+        st.requirements.filter(function (r) { return semCids[r.course_id]; }).map(function (r) {
+          var rc = st.courses.filter(function (c) { return c.id === r.course_id; })[0];
+          return '<option value="' + esc(r.id) + '">' +
+            (semCs.length > 1 && rc ? esc(rc.name) + " · " : "") + esc(r.title) + "</option>";
         }).join("") + "</select></label>" +
         '<label class="field"><span>截止日期</span><input type="date" id="nt-due" value="' +
         esc(sem.end_date) + '"></label>' +
@@ -731,12 +789,15 @@
   /* ---------------- 导入合并 ---------------- */
   function mergeImport(obj) {
     var fresh = LP.buildState(obj);
+    var tg = importTarget(obj);
+    var existing = tg.existing, replaced = tg.same;
     var tag = "s" + Date.now().toString(36) + "-";
     var remap = {};
     ["semesters", "courses", "requirements", "materials", "tasks", "task_points", "plan_items"]
       .forEach(function (k) {
         fresh[k].forEach(function (x) { remap[x.id] = tag + x.id; });
       });
+    if (existing) remap[fresh.semesters[0].id] = existing.id; // 同名学期复用，不重建
     function R(id) { return id ? (remap[id] || id) : id; }
     function clone(list) {
       return list.map(function (x) {
@@ -747,37 +808,54 @@
         return y;
       });
     }
-    var name = fresh.semesters[0].name;
-    var existing = st.semesters.filter(function (s) { return s.name === name; })[0];
-    if (existing) {
-      var cids = {}, tids = {};
-      st.courses.filter(function (c) { return c.semester_id === existing.id; })
-        .forEach(function (c) { cids[c.id] = true; });
-      st.tasks.filter(function (t) { return t.semester_id === existing.id; })
+
+    if (replaced) {
+      // 只移除这一门课的数据；同学期的其他课程及其勾选、计划保持不动
+      var tids = {};
+      st.tasks.filter(function (t) { return t.course_id === replaced.id; })
         .forEach(function (t) { tids[t.id] = true; });
       st.task_points = st.task_points.filter(function (p) { return !tids[p.task_id]; });
       st.plan_items = st.plan_items.filter(function (p) { return !tids[p.task_id]; });
-      st.progress_snapshots = st.progress_snapshots.filter(function (s) { return s.semester_id !== existing.id; });
-      st.tasks = st.tasks.filter(function (t) { return t.semester_id !== existing.id; });
-      st.requirements = st.requirements.filter(function (r) { return !cids[r.course_id]; });
-      st.materials = st.materials.filter(function (x) { return x.semester_id !== existing.id; });
-      st.courses = st.courses.filter(function (c) { return c.semester_id !== existing.id; });
-      st.semesters = st.semesters.filter(function (s) { return s.id !== existing.id; });
+      st.tasks = st.tasks.filter(function (t) { return !tids[t.id]; });
+      st.requirements = st.requirements.filter(function (r) { return r.course_id !== replaced.id; });
+      st.materials = st.materials.filter(function (x) { return x.course_id !== replaced.id; });
+      st.courses = st.courses.filter(function (c) { return c.id !== replaced.id; });
     }
-    st.semesters = st.semesters.concat(clone(fresh.semesters));
+    if (existing) {
+      var ns = fresh.semesters[0];
+      if (ns.start_date && (!existing.start_date || ns.start_date < existing.start_date))
+        existing.start_date = ns.start_date;
+      if (ns.end_date && (!existing.end_date || ns.end_date > existing.end_date))
+        existing.end_date = ns.end_date;
+      st.settings.term_start = existing.start_date;
+      st.settings.term_end = existing.end_date;
+    } else {
+      st.semesters = st.semesters.concat(clone(fresh.semesters));
+    }
     st.courses = st.courses.concat(clone(fresh.courses));
     st.requirements = st.requirements.concat(clone(fresh.requirements));
     st.materials = st.materials.concat(clone(fresh.materials));
     st.tasks = st.tasks.concat(clone(fresh.tasks));
     st.task_points = st.task_points.concat(clone(fresh.task_points));
     st.plan_items = st.plan_items.concat(clone(fresh.plan_items));
-    st.blocked_dates = (st.blocked_dates || []).concat(fresh.blocked_dates || []);
-    st.ui.semesterId = R(fresh.semesters[0].id);
+    var seen = {};
+    st.blocked_dates = (st.blocked_dates || []).concat(fresh.blocked_dates || [])
+      .filter(function (b) {
+        var k = b && b.date ? b.date : JSON.stringify(b);
+        if (seen[k]) return false;
+        seen[k] = true; return true;
+      });
+    st.ui.semesterId = existing ? existing.id : R(fresh.semesters[0].id);
     st.ui.page = "p1";
     st.ui.importPreview = null;
     st.ui.openTaskId = null;
+    st.ui.global = { course: "", priority: "", range: "all" };
+    st.ui.filterCourse = "";
     commit();
-    toast(existing ? "已替换「" + name + "」" : "已新增学期「" + name + "」");
+    var cname = fresh.courses[0].name;
+    if (!existing) toast("已新增学期「" + tg.semesterName + "」");
+    else if (replaced) toast("已更新「" + cname + "」，同学期其他课程保持不变");
+    else toast("已把「" + cname + "」加入学期「" + tg.semesterName + "」");
   }
 
   /* ---------------- 事件 ---------------- */
@@ -883,9 +961,10 @@
         if (!title) { toast("请填写任务名称"); break; }
         if (!lines.length) lines = [title];
         var sem = LP.activeSemester(st);
-        var course = semCourse(sem);
+        var req = st.requirements.filter(function (r) { return r.id === reqId; })[0];
+        var cid = req ? req.course_id : (semCourse(sem) ? semCourse(sem).id : "");
         var tid = LP.uid();
-        st.tasks.push({ id: tid, semester_id: sem.id, course_id: course ? course.id : "",
+        st.tasks.push({ id: tid, semester_id: sem.id, course_id: cid,
           requirement_id: reqId, title: title, note: "", due_date: due, estimated_hours: h,
           status: "todo", priority_suggested: "P3", priority_manual: null,
           priority_locked: false, completed_at: null });
@@ -957,14 +1036,26 @@
     switch (act) {
       case "set-exam": {
         if (!editable()) break;
-        var c = semCourse(LP.activeSemester(st));
-        if (c) { c.exam_date = v; var sem = LP.activeSemester(st); sem.end_date = v; st.settings.term_end = v; }
+        var cx = st.courses.filter(function (x) {
+          return x.id === (id || (semCourse(LP.activeSemester(st)) || {}).id);
+        })[0];
+        if (!cx) break;
+        cx.exam_date = v;
+        // 学期终点始终覆盖所有课程里最晚的考试日
+        var semx = LP.activeSemester(st);
+        var exs = semCourses(semx).map(function (c) { return c.exam_date; }).filter(Boolean);
+        if (exs.length) {
+          semx.end_date = exs.reduce(function (a, b) { return b > a ? b : a; }, exs[0]);
+          st.settings.term_end = semx.end_date;
+        }
         commit(); break;
       }
       case "set-demand": {
         if (!editable()) break;
-        var cc = semCourse(LP.activeSemester(st));
-        if (cc) cc.demand_level = v;
+        var cd = st.courses.filter(function (x) {
+          return x.id === (id || (semCourse(LP.activeSemester(st)) || {}).id);
+        })[0];
+        if (cd) cd.demand_level = v;
         commit(); break;
       }
       case "set-due": {
