@@ -128,7 +128,7 @@
       { v: m.pct, u: "%", label: "已完成 " + m.done + " / " + m.total + " 个任务点" },
       { v: m.overdue.length, u: "", label: "超过截止日仍未完成", alert: m.overdue.length > 0 },
       { v: m.todayItems.length, u: "", label: "今日建议 · 共 " +
-        LP.hours(m.todayItems.reduce(function (s, x) { return s + x.hours; }, 0)) + " 小时" },
+        m.todayItems.reduce(function (s, x) { return s + x.points; }, 0) + " 个任务点" },
       { v: m.riskCount, u: "", label: "需要注意的事项", alert: m.riskCount > 0 }
     ];
 
@@ -151,8 +151,8 @@
     else html += m.todayByCourse.map(function (g) {
       return '<div class="today-group"><div class="row"><div class="row-main">' +
         '<div class="row-title">' + esc(g.name) + "</div>" +
-        '<div class="row-note">今日 ' + g.taskCount + " 个任务 · 共 " + g.hours +
-        " 小时 · 涉及 " + g.moduleCount + " 个模块 · 任务点 " +
+        '<div class="row-note">今日 ' + g.taskCount + " 个任务 · 待完成 " + g.points +
+        " 个任务点 · 涉及 " + g.moduleCount + " 个模块 · 已完成 " +
         g.donePoints + " / " + g.totalPoints + "</div></div>" +
         '<div class="row-side">' +
         '<button class="link link-muted" data-act="go-course-tasks" data-id="' + esc(g.id) + '">查看任务' +
@@ -182,23 +182,11 @@
     m.overdue.forEach(function (t) {
       risks.push({ text: "逾期 · " + t.title, detail: "截止 " + t.due_date + "，仍未完成" });
     });
-    (m.diagnostics.overflow || []).forEach(function (id) {
-      var t = st.tasks.filter(function (x) { return x.id === id; })[0];
-      if (t) risks.push({ text: "排不进复习窗口 · " + t.title,
-        detail: "预估 " + t.estimated_hours + " 小时，窗口内没有足够空档" });
-    });
     (m.diagnostics.late || []).forEach(function (x) {
       var t = st.tasks.filter(function (y) { return y.id === x.task_id; })[0];
       if (t) risks.push({ text: "晚于截止 · " + t.title,
-        detail: "截止 " + x.due + "，安排到 " + x.placed });
+        detail: "截止 " + x.due + "，按均分安排到 " + x.placed });
     });
-    (m.diagnostics.overload || []).forEach(function (x) {
-      risks.push({ text: "当日超载 · " + x.date, detail: "安排 " + x.hours + " 小时，超过每日上限" });
-    });
-    if (m.diagnostics.zeroBuffer) {
-      risks.push({ text: "复习窗口没有缓冲", detail: "窗口容量 " + m.diagnostics.capacity +
-        " 小时，任务合计 " + m.diagnostics.remainingHours + " 小时" });
-    }
     html += '<div class="section"><div class="section-head"><h2>需要注意</h2>' +
       '<span class="hint">只列出异常，不自动调整</span></div>';
     html += risks.length ? risks.map(riskRow).join("") : '<div class="empty">暂无需要注意的事项。</div>';
@@ -274,8 +262,8 @@
       var ts = st.tasks.filter(function (t) { return t.requirement_id === q.id; });
       var qc = multi ? st.courses.filter(function (c) { return c.id === q.course_id; })[0] : null;
       return '<div class="row"><div class="row-main"><div class="row-title">' + esc(q.title) + "</div>" +
-        '<div class="row-note">' + (qc ? esc(qc.name) + " · " : "") + ts.length + " 个任务 · " + q.total + " 个任务点 · " + q.hours +
-        ' 小时</div><div style="margin-top:9px;max-width:340px">' + bar(q.pct) + "</div></div>" +
+        '<div class="row-note">' + (qc ? esc(qc.name) + " · " : "") + ts.length + " 个任务 · " + q.total +
+        ' 个任务点</div><div style="margin-top:9px;max-width:340px">' + bar(q.pct) + "</div></div>" +
         '<div class="row-side"><span class="row-num">' + q.pct + "%</span></div></div>";
     }).join("") + "</div></div>";
 
@@ -337,7 +325,7 @@
       esc(ui.query) + '" placeholder="任务名称"></label></div>';
 
     html += '<div class="table-wrap"><table><thead><tr>' +
-      "<th>任务</th><th>范围</th><th>截止</th><th class=\"num\">工时</th><th>进度</th>" +
+      "<th>任务</th><th>范围</th><th>截止</th><th class=\"num\">任务点</th><th>进度</th>" +
       "<th>优先级</th><th>安排</th><th></th></tr></thead><tbody>";
     html += tasks.map(function (t) {
       var pr = LP.taskProgress(st, t.id);
@@ -347,7 +335,7 @@
         '<td class="tiny">' + esc(req ? req.title.replace(/^R\d+\s*/, "") : "—") + "</td>" +
         "<td>" + fmt(t.due_date) + (t.status !== "done" && t.due_date < m.today ?
           ' <span class="flag">' + icon("alert", "ic-sm") + "逾期</span>" : "") + "</td>" +
-        '<td class="num">' + t.estimated_hours + "</td>" +
+        '<td class="num">' + pr.total + "</td>" +
         '<td style="min-width:110px"><div class="tiny" style="margin-bottom:6px">' + pr.done + " / " + pr.total +
         "</div>" + bar(LP.pct(pr.done, pr.total)) + "</td>" +
         '<td><span class="pri ' + (t.priority_locked && t.priority_manual ? "pri-locked" : "") + '">' +
@@ -375,8 +363,8 @@
     (dg.late || []).forEach(function (x) { lateIds[x.task_id] = true; });
 
     var html = '<div class="page-head"><div><h1>计划</h1>' +
-      '<div class="sub">复习窗口 ' + dg.start + " 至 " + dg.end + " · 每日 " + dg.cap +
-      " 小时</div></div></div>";
+      '<div class="sub">复习窗口 ' + dg.start + " 至 " + dg.end + " · 共 " + dg.dates.length +
+      " 天 · 平均每天约 " + dg.perDay + " 个任务点</div></div></div>";
 
     // 甘特
     html += '<div class="section"><div class="section-head"><h2>时间安排</h2>' +
@@ -389,6 +377,8 @@
       }).join("") + "</tr></thead><tbody>";
     html += tasks.map(function (t) {
       var p = planMap[t.id];
+      var pr4 = LP.taskProgress(st, t.id);
+      var w4 = Math.max(1, pr4.total - pr4.done);
       var cells = dates.map(function (d) {
         var inner = "";
         if (p && p.planned_start === d) {
@@ -397,7 +387,7 @@
             (lateIds[t.id] ? "late" : "") + '" draggable="' + (ro ? "false" : "true") +
             '" data-task-id="' + esc(t.id) + '" title="' + esc(t.title) + '">' +
             (manual ? icon("lock", "ic-sm") : icon("grip", "ic-sm")) +
-            LP.effectivePriority(t) + " · " + t.estimated_hours + "h</span>";
+            LP.effectivePriority(t) + " · " + w4 + " 点</span>";
         }
         return '<td class="day-cell" data-date="' + d + '">' + inner + "</td>";
       }).join("");
@@ -405,36 +395,42 @@
     }).join("");
     html += "</tbody></table></div></div>";
 
-    // 每日负载
-    var cap = dg.cap;
-    var maxH = Math.max(cap, Math.max.apply(null, [0].concat(m.loadByDate.map(function (x) { return x.hours; }))));
-    html += '<div class="section"><div class="section-head"><h2>每日负载</h2>' +
-      '<span class="hint">虚线为每日可用时长</span></div>' +
-      '<div class="load-chart"><div class="cap-line" style="bottom:' +
-      (Math.round((cap / maxH) * 100)) + '%"></div>' +
-      '<span class="cap-label" style="bottom:' + (Math.round((cap / maxH) * 100)) + '%">' + cap + "h</span>" +
+    // 每日任务点：虚线只是平均对照线，不是上限
+    var maxP = Math.max(1, dg.perDay || 0,
+      Math.max.apply(null, [0].concat(m.loadByDate.map(function (x) { return x.points; }))));
+    var avgPct = Math.min(100, Math.round((dg.perDay / maxP) * 100));
+    html += '<div class="section"><div class="section-head"><h2>每日任务点</h2>' +
+      '<span class="hint">虚线为平均每天约 ' + dg.perDay + ' 个任务点</span></div>' +
+      '<div class="load-chart"><div class="cap-line" style="bottom:' + avgPct + '%"></div>' +
+      '<span class="cap-label" style="bottom:' + avgPct + '%">约 ' + dg.perDay + ' 点</span>' +
       m.loadByDate.map(function (x) {
-        return '<div class="load-col"><span class="val ' + (x.over ? "over" : "") + '">' + x.hours + "</span>" +
-          '<div class="load-bar ' + (x.over ? "over" : "") + '" style="height:' +
-          (Math.round((x.hours / maxH) * 100)) + '%"></div>' +
+        return '<div class="load-col"><span class="val">' + x.points + "</span>" +
+          '<div class="load-bar" style="height:' +
+          (Math.round((x.points / maxP) * 100)) + '%"></div>' +
           '<span class="day ' + (x.blocked ? "blocked" : "") + '">' + fmt(x.date) + "</span></div>";
       }).join("") + "</div>";
-    html += '<div class="rows" style="margin-top:14px">' +
-      m.loadByDate.filter(function (x) { return x.over || x.blocked; }).map(function (x) {
+    var blockedRows = m.loadByDate.filter(function (x) { return x.blocked; });
+    if (blockedRows.length) {
+      html += '<div class="rows" style="margin-top:14px">' + blockedRows.map(function (x) {
         return '<div class="row"><div class="row-main"><div class="row-title">' + fmt(x.date) +
-          (x.blocked ? " · " + esc(x.blocked.note) : "") + "</div></div>" +
-          '<div class="row-side">' + (x.over ? '<span class="flag">' + icon("alert", "ic-sm") +
-            "超载 " + (LP.hours(x.hours - x.cap)) + " 小时</span>" :
-            '<span class="flag flag-plain">有日程安排</span>') + "</div></div>";
-      }).join("") + "</div></div>";
+          " · " + esc(x.blocked.note) + "</div></div>" +
+          '<div class="row-side"><span class="flag flag-plain">有日程安排，不排任务</span></div></div>';
+      }).join("") + "</div>";
+    }
+    html += "</div>";
 
-    // 安排诊断
+    // 安排结果
     var dev = m.deviations;
+    var pendingCount = st.tasks.filter(function (t) {
+      return t.semester_id === m.sem.id && t.status !== "done";
+    }).length;
     html += '<div class="section"><div class="section-head"><h2>安排结果</h2>' +
-      '<span class="hint">只提醒，不自动调整</span></div>';
+      '<span class="hint">按任务点均分，只提醒，不自动调整</span></div>';
     html += '<div class="kpi-row" style="margin-bottom:18px">' +
-      [["窗口容量", dg.capacity + " h"], ["任务合计", dg.remainingHours + " h"],
-       ["缓冲", dg.buffer + " h"], ["占用天数", m.loadByDate.filter(function (x) { return x.hours > 0; }).length + " 天"]]
+      [["复习天数", dg.dates.length + " 天"],
+       ["待分配任务点", dg.remainingPoints + " 个"],
+       ["平均每天", "约 " + dg.perDay + " 个"],
+       ["已安排任务", pendingCount + " 个"]]
       .map(function (x) {
         return '<div class="kpi"><div class="kpi-value" style="font-size:24px">' + x[1] +
           '</div><div class="kpi-label">' + x[0] + "</div></div>";
@@ -505,12 +501,12 @@
           '<span class="pct">' + c.pct + "%</span></div>";
       }).join("") + "</div>";
 
-    html += '<div class="section"><div class="section-head"><h2>每周安排工时</h2>' +
-      '<span class="hint">按计划条目求和</span></div>';
-    var maxW = Math.max.apply(null, [1].concat(m.weeklyHours.map(function (w) { return w.hours; })));
-    html += '<div class="week-bars">' + m.weeklyHours.map(function (w) {
-      return '<div class="week-col"><span class="wv">' + w.hours + " h</span>" +
-        '<div class="wb" style="height:' + Math.round((w.hours / maxW) * 82) + '%"></div>' +
+    html += '<div class="section"><div class="section-head"><h2>每周任务点</h2>' +
+      '<span class="hint">按计划条目汇总任务点</span></div>';
+    var maxW = Math.max.apply(null, [1].concat(m.weeklyPoints.map(function (w) { return w.points; })));
+    html += '<div class="week-bars">' + m.weeklyPoints.map(function (w) {
+      return '<div class="week-col"><span class="wv">' + w.points + " 点</span>" +
+        '<div class="wb" style="height:' + Math.round((w.points / maxW) * 82) + '%"></div>' +
         '<span class="wl">' + fmt(w.week) + " 起</span></div>";
     }).join("") + "</div></div>";
 
@@ -532,7 +528,8 @@
       }).join("") + "</div>" : '<div class="empty">没有偏差。</div>') + "</div>";
 
     html += '<div class="section"><div class="section-head"><h2>计算口径</h2></div>' +
-      '<div class="muted">进度 = 已勾选任务点 ÷ 总任务点，不加权。累计完成按每日记录绘制，' +
+      '<div class="muted">进度 = 已勾选任务点 ÷ 总任务点，不加权。计划把未完成的任务点平均分摊到复习窗口每一天，' +
+      "任务整体落在同一天，不设每日上限。累计完成按每日记录绘制，" +
       "对照线按复习窗口天数线性推进。仅使用计数、占比、累计、分组、排序与差值，不做预测；" +
       "归档学期与当前学期分开计算，不混算。</div></div>";
     return html;
@@ -548,10 +545,8 @@
       '<div class="sub">' + esc(m.sem.name) + "</div></div></div>";
 
     html += '<div class="section"><div class="section-head"><h2>学习计划</h2></div>' +
-      '<div class="setting-row"><div><div class="label">每日可用学习时长</div>' +
-      '<div class="desc">改动后会重新安排任务</div></div><div class="control">' +
-      '<input type="number" step="0.5" min="0.5" max="16" data-act="set-daily" value="' + s.daily_available_hours +
-      '"' + dis + '><span class="tiny">小时</span></div></div>' +
+      '<div class="setting-row"><div><div class="label">任务点分配方式</div>' +
+      '<div class="desc">把未完成的任务点平均分摊到复习窗口每一天，不设每日上限</div></div></div>' +
       '<div class="setting-row"><div><div class="label">日历提醒提前量</div>' +
       '<div class="desc">日历事件在计划开始前多久提醒</div></div><div class="control">' +
       '<input type="number" step="15" min="0" max="1440" data-act="set-lead" value="' + s.reminder_lead_minutes +
@@ -603,8 +598,7 @@
         '<div class="line"><span class="k">归属</span><span>' + esc(dest) +
         (tg.existing ? " · 当前 " + kept + " 门课程，其余保留" : "") + "</span></div>" +
         '<div class="line"><span class="k">规模</span><span>' + pv.result.summary.modules + " 个模块 · " +
-        pv.result.summary.tasks + " 个任务 · " + pv.result.summary.points + " 个任务点 · " +
-        pv.result.summary.hours + " 小时</span></div>";
+        pv.result.summary.tasks + " 个任务 · " + pv.result.summary.points + " 个任务点</span></div>";
       if (pv.result.ok) {
         html += '<div class="line"><span class="k">范围预览</span><span>' +
           pv.result.preview.map(function (r) { return esc(r.title); }).join("；") + " …</span></div>" +
@@ -660,7 +654,6 @@
         }).join("") + "</select></label>" +
         '<label class="field"><span>截止日期</span><input type="date" id="nt-due" value="' +
         esc(sem.end_date) + '"></label>' +
-        '<label class="field"><span>预估工时</span><input type="number" id="nt-hours" step="0.5" min="0" value="1"></label>' +
         "</div>" +
         '<div class="drawer-section"><h3>任务点（每行一个）</h3>' +
         '<textarea id="nt-points" rows="5" style="width:100%;border:1px solid var(--line2);border-radius:6px;padding:10px;font-size:13px"></textarea>' +
@@ -679,9 +672,7 @@
         bar(LP.pct(pr.done, pr.total));
       body += '<div class="drawer-grid" style="margin-top:22px">' +
         '<label class="field"><span>截止日期</span><input type="date" data-act="set-due" data-id="' +
-        esc(t.id) + '" value="' + esc(t.due_date) + '"' + dis + "></label>" +
-        '<label class="field"><span>预估工时</span><input type="number" step="0.5" min="0" data-act="set-hours" data-id="' +
-        esc(t.id) + '" value="' + t.estimated_hours + '"' + dis + "></label></div>";
+        esc(t.id) + '" value="' + esc(t.due_date) + '"' + dis + "></label></div>";
       body += '<div class="drawer-section"><h3>优先级</h3>' +
         '<div class="setting-row"><div><div class="label">建议 ' + t.priority_suggested + "</div>" +
         '<div class="desc">' + esc(t._reason || "") + "</div></div>" +
@@ -956,7 +947,6 @@
         var title = $("#nt-title").value.trim();
         var reqId = $("#nt-req").value;
         var due = $("#nt-due").value;
-        var h = Number($("#nt-hours").value) || 0;
         var lines = $("#nt-points").value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
         if (!title) { toast("请填写任务名称"); break; }
         if (!lines.length) lines = [title];
@@ -965,7 +955,7 @@
         var cid = req ? req.course_id : (semCourse(sem) ? semCourse(sem).id : "");
         var tid = LP.uid();
         st.tasks.push({ id: tid, semester_id: sem.id, course_id: cid,
-          requirement_id: reqId, title: title, note: "", due_date: due, estimated_hours: h,
+          requirement_id: reqId, title: title, note: "", due_date: due,
           status: "todo", priority_suggested: "P3", priority_manual: null,
           priority_locked: false, completed_at: null });
         lines.forEach(function (line, i) {
@@ -1064,21 +1054,10 @@
         if (t1) t1.due_date = v;
         commit(); break;
       }
-      case "set-hours": {
-        if (!editable()) break;
-        var t2 = st.tasks.filter(function (x) { return x.id === id; })[0];
-        if (t2) t2.estimated_hours = LP.hours(v);
-        commit(); break;
-      }
       case "set-priority-manual": {
         if (!editable()) break;
         var t3 = st.tasks.filter(function (x) { return x.id === id; })[0];
         if (t3) { t3.priority_manual = v || null; if (v) t3.priority_locked = true; }
-        commit(); break;
-      }
-      case "set-daily": {
-        if (!editable()) break;
-        st.settings.daily_available_hours = Math.max(0.5, Number(v) || 3);
         commit(); break;
       }
       case "set-lead": {
@@ -1112,7 +1091,7 @@
         reader.onload = function (ev) {
           var obj = null, err = null;
           try { obj = JSON.parse(ev.target.result); } catch (ex) { err = "文件不是有效的 JSON"; }
-          var result = err ? { ok: false, errors: [err], summary: { modules: 0, tasks: 0, points: 0, hours: 0 }, preview: [] }
+          var result = err ? { ok: false, errors: [err], summary: { modules: 0, tasks: 0, points: 0 }, preview: [] }
                           : LP.validateImport(obj);
           st.ui.importPreview = { obj: obj, name: obj && obj.semester ? obj.semester : f.name, result: result };
           render();
