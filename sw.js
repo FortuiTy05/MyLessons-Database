@@ -1,5 +1,5 @@
 // 离线外壳与通知接收端
-const CACHE = "study-planner-v3";
+const CACHE = "study-planner-v4";
 const SHELL = [
   "./", "./index.html", "./app.css", "./lib.js", "./seed.js", "./cloud.js",
   "./config.js", "./app.js", "./manifest.webmanifest", "./icon.svg",
@@ -25,5 +25,5 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let text = "今日学习安排已更新";
   try { if (e.data) text = e.data.text() || text; } catch (_) { /* keep default */ }
-  e.waitUntil(self.registration.showNotification("学习进度", { body: text }));
+  e.waitUntil(self.registration.showNotification("MyLesson", { body: text }));
 });
