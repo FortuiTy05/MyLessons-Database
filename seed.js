@@ -1,4 +1,4 @@
-// 首批数据：MISY262 试用包 R1-R7，7 模块 / 23 任务 / 101 任务点 / 36h
+// 首批数据：MISY262 试用包 R1-R7，7 模块 / 23 任务 / 101 任务点
 window.SEED = {
   "semester": "2026 秋季学期",
   "course": {
@@ -9,10 +9,9 @@ window.SEED = {
     "scope_note": "考试范围：全部学习过的内容；L01 按 C2 确认纳入期末范围"
   },
   "settings": {
-    "daily_available_hours": 3,
     "term_start": "2026-12-10",
     "term_end": "2026-12-22",
-    "note": "试用期以复习窗口 12-10 ~ 12-22 为时间边界；正式使用时把 term_start 改回学期开学日。daily_available_hours 按 C4 设为 3。"
+    "note": "试用期以复习窗口 12-10 ~ 12-22 为时间边界；正式使用时把 term_start 改回学期开学日。"
   },
   "materials": [
     {
@@ -144,7 +143,6 @@ window.SEED = {
         {
           "title": "分析工作流与分析问题",
           "due_date": "2026-12-13",
-          "estimated_hours": 1.5,
           "points": [
             "背出分析工作流 6 步：Define → Collect → Prepare → Explore → Analyze and validate → Act and monitor",
             "区分三类分析问题（按表格口径）与 diagnosis 在链条中的位置",
@@ -154,7 +152,6 @@ window.SEED = {
         {
           "title": "业务算式与统计指标",
           "due_date": "2026-12-13",
-          "estimated_hours": 1.5,
           "points": [
             "日贡献 = 订单数 ×（每单净收入 − 每单可变成本）：200×(20−8)=2400、280×(16−8)=2240",
             "类别占比 = 该类计数 ÷ 总计数：4/6=66.7%、2/6=33.3%",
@@ -166,7 +163,6 @@ window.SEED = {
         {
           "title": "变量类型与数据集",
           "due_date": "2026-12-13",
-          "estimated_hours": 2,
           "points": [
             "区分 nominal / ordinal / binary / discrete / continuous；ordinal 有顺序但间距不等",
             "二元 0/1 指示变量的均值即比例",
@@ -178,7 +174,6 @@ window.SEED = {
         {
           "title": "课程环境与 GenAI 政策（L01）",
           "due_date": "2026-12-13",
-          "estimated_hours": 1,
           "points": [
             "R = 发动机、RStudio = 方向盘与仪表盘；必须先装 R 再装 RStudio",
             "RStudio 四窗格：Script / Console / Environment / Graphical Output",
@@ -194,7 +189,6 @@ window.SEED = {
         {
           "title": "对象类型与向量",
           "due_date": "2026-12-14",
-          "estimated_hours": 2,
           "points": [
             "6 个基本类：Character / Numeric / Integer / Logical / Complex / Raw",
             "向量是一维数组、只能装一种类型，用 c() 创建",
@@ -207,7 +201,6 @@ window.SEED = {
         {
           "title": "data frame 与 factor",
           "due_date": "2026-12-14",
-          "estimated_hours": 2,
           "points": [
             "数据框四个性质：表格型、每列可不同 class、读入默认存为数据框、data.frame() 创建",
             "str() / ncol() / nrow() 的用法与返回形态",
@@ -219,7 +212,6 @@ window.SEED = {
         {
           "title": "R Notebook 作业流",
           "due_date": "2026-12-14",
-          "estimated_hours": 1.5,
           "points": [
             "New R Notebook → 只保留上半部分、删除其余",
             "Insert Chunk 快捷键 Ctrl+Alt+I；代码写在代码块围栏之间",
@@ -231,7 +223,6 @@ window.SEED = {
         {
           "title": "第一周易混淆与材料不一致",
           "due_date": "2026-12-14",
-          "estimated_hours": 1,
           "points": [
             "文字写 5 basic classes，下方实际列出 6 项",
             "#complex vector 注释与实际输出 9 −39 不符",
@@ -247,7 +238,6 @@ window.SEED = {
         {
           "title": "EDA 四步与六种图",
           "due_date": "2026-12-16",
-          "estimated_hours": 1.5,
           "points": [
             "EDA 四步：Loading → Visualization → Imputation → Statistical Analysis",
             "六种图的定义与适用场景（L06 只给定义，不给 ggplot2 代码）",
@@ -258,7 +248,6 @@ window.SEED = {
         {
           "title": "Employees 数据集自查",
           "due_date": "2026-12-16",
-          "estimated_hours": 1,
           "points": [
             "Bonus%：最小 1.01、最大 19.94、均值约 10.21、中位数 9.85",
             "Gender：Female 431、Male 424、空 145",
@@ -274,7 +263,6 @@ window.SEED = {
         {
           "title": "DV 定义与图形组件",
           "due_date": "2026-12-16",
-          "estimated_hours": 1.5,
           "points": [
             "DV 目标：识别 patterns / trends / outliers，提供快速通用的沟通方式",
             "graphics / plots / charts 三词在本课程互换使用",
@@ -285,7 +273,6 @@ window.SEED = {
         {
           "title": "aes 内外、主题与标签",
           "due_date": "2026-12-17",
-          "estimated_hours": 2,
           "points": [
             "aes() 内 = 映射到变量（自动生成图例）；aes() 外 = 固定值（无图例）",
             "8 个主题函数，theme_gray() 是默认值",
@@ -297,7 +284,6 @@ window.SEED = {
         {
           "title": "散点图 12 组操作复盘",
           "due_date": "2026-12-17",
-          "estimated_hours": 1.5,
           "points": [
             "iris 业务场景：petal length / petal width / species，单位厘米",
             "按 Species 映射 color 与 shape 生成图例 vs 固定 shape=15、color=blue4",
@@ -313,7 +299,6 @@ window.SEED = {
         {
           "title": "单线折线图",
           "due_date": "2026-12-18",
-          "estimated_hours": 1.5,
           "points": [
             "x 轴变量必须有内在顺序（时间：小时 / 天 / 周 / 年）",
             "early_january_weather 来自 moderndive：EWR 2013 年 1 月前 15 天逐小时，华氏度",
@@ -324,7 +309,6 @@ window.SEED = {
         {
           "title": "多组折线与 Sales 数据",
           "due_date": "2026-12-18",
-          "estimated_hours": 2,
           "points": [
             "setwd() 到 Sales.csv 所在目录；用 read.csv()（base R）读入",
             "Sales.csv：24 行 × 3 列，2021 与 2022 各 12 个月",
@@ -336,7 +320,6 @@ window.SEED = {
         {
           "title": "折线图自测 Q10–Q13",
           "due_date": "2026-12-18",
-          "estimated_hours": 1,
           "points": [
             "Q10 折线图对 x 轴顺序性的要求及原因",
             "Q11 数据集来源、temp 单位与时间范围",
@@ -352,7 +335,6 @@ window.SEED = {
         {
           "title": "五数概括与分位数",
           "due_date": "2026-12-19",
-          "estimated_hours": 2,
           "points": [
             "五数：minimum / maximum / median / Q1 / Q3；Q2 即中位数",
             "IQR = Q3 − Q1；Q1、Q3 分别是上下半数据的中位数",
@@ -364,7 +346,6 @@ window.SEED = {
         {
           "title": "箱线图与提琴图代码",
           "due_date": "2026-12-19",
-          "estimated_hours": 1.5,
           "points": [
             "weather（nycflights13）：EWR / JFK / LGA 三机场逐小时观测",
             "x 用数值型 month 会只得到一个箱子并报两条警告",
@@ -375,7 +356,6 @@ window.SEED = {
         {
           "title": "直方图与分面",
           "due_date": "2026-12-19",
-          "estimated_hours": 1.5,
           "points": [
             "bins 与 bin width 的区别；箱数越多越细、越少越粗",
             "手算 10 个数值：Bin Width=3 → 1/4/2/3；Bins=2 → 4/6",
@@ -386,7 +366,6 @@ window.SEED = {
         {
           "title": "图形自测 Q14–Q17",
           "due_date": "2026-12-19",
-          "estimated_hours": 1,
           "points": [
             "Q14 五个概括量，以及中位数与均值在图上的位置",
             "Q15 / Q16 两组分位数与 IQR 手算",
@@ -401,7 +380,6 @@ window.SEED = {
         {
           "title": "A00 / A01 逐题复盘",
           "due_date": "2026-12-20",
-          "estimated_hours": 2,
           "points": [
             "A00 六题（配合 L03，不计分）逐题对答案",
             "A01 十题（配合 L04：data frame / factor）逐题对答案",
@@ -412,7 +390,6 @@ window.SEED = {
         {
           "title": "A04–A09 作业复盘",
           "due_date": "2026-12-20",
-          "estimated_hours": 2,
           "points": [
             "A04 ↔ L07 可视化总览说明表（L07 p.32）",
             "A05 ↔ L08 散点图说明表（p.45）；A06 ↔ L09 折线图 Part 1 + starter file（p.21）",
@@ -424,7 +401,6 @@ window.SEED = {
         {
           "title": "已知缺口与笔误清单",
           "due_date": "2026-12-21",
-          "estimated_hours": 1.5,
           "points": [
             "quiz01 六个缺口：数据来源分类、统计公式、插补方法、作图代码、Quiz 形式、L01 空白页",
             "wk02 六个缺口：A04–A09 题目文档、L13/14 讲义、条形图代码、scale、setwd 路径、Sales 单位",
