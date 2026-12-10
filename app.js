@@ -227,8 +227,7 @@
       '<span class="hint">' + (multi ? courses.length + " 门" : esc(courses[0].code || "")) + "</span></div>";
     if (!multi) {
       var c0 = courses[0];
-      html += '<div class="setting-row"><div><div class="label">' + esc(c0.name) + "</div>" +
-        '<div class="desc">' + esc(c0.scope_note || "考试范围：全部学习过的内容") + "</div></div></div>" +
+      html += '<div class="setting-row"><div><div class="label">' + esc(c0.name) + "</div></div></div>" +
         '<div class="setting-row"><div><div class="label">考试日期</div>' +
         '<div class="desc">安排与分析按这个日期计算</div></div><div class="control">' +
         '<input type="date" data-act="set-exam" data-id="' + esc(c0.id) + '" value="' +
@@ -241,9 +240,7 @@
         "</select></div></div>";
     } else {
       html += courses.map(function (c) {
-        return '<div class="setting-row"><div><div class="label">' + esc(c.name) + "</div>" +
-          '<div class="desc">' + esc(c.code || "—") + " · " +
-          esc(c.scope_note || "考试范围：全部学习过的内容") + "</div></div>" +
+        return '<div class="setting-row"><div><div class="label">' + esc(c.name) + "</div></div>" +
           '<div class="control"><span class="tiny">考试</span>' +
           '<input type="date" data-act="set-exam" data-id="' + esc(c.id) + '" value="' +
           esc(c.exam_date || "") + '"' + dis + '>' +
@@ -368,7 +365,7 @@
 
     // 甘特
     html += '<div class="section"><div class="section-head"><h2>时间安排</h2>' +
-      '<span class="hint">拖动条形可改期并锁定</span></div>';
+      '<span class="hint">拖动条形可改期并锁定 · 点解锁图标可取消锁定</span></div>';
     html += '<div class="gantt-scroll"><table class="gantt"><thead><tr><th class="task-col">任务</th>' +
       dates.map(function (d) {
         var b = (st.blocked_dates || []).filter(function (x) { return x.date === d; })[0];
@@ -383,11 +380,16 @@
         var inner = "";
         if (p && p.planned_start === d) {
           var manual = p.source === "manual" && p.locked;
+          var lead = manual
+            ? (ro ? icon("lock", "ic-sm")
+              : '<button class="gantt-unlock" data-act="unlock-plan" data-id="' + esc(t.id) +
+                '" title="取消锁定，恢复自动安排" aria-label="取消锁定">' +
+                icon("unlock", "ic-sm") + "</button>")
+            : icon("grip", "ic-sm");
           inner = '<span class="gantt-bar ' + (manual ? "manual " : "") +
             (lateIds[t.id] ? "late" : "") + '" draggable="' + (ro ? "false" : "true") +
             '" data-task-id="' + esc(t.id) + '" title="' + esc(t.title) + '">' +
-            (manual ? icon("lock", "ic-sm") : icon("grip", "ic-sm")) +
-            LP.effectivePriority(t) + " · " + w4 + " 点</span>";
+            lead + LP.effectivePriority(t) + " · " + w4 + " 点</span>";
         }
         return '<td class="day-cell" data-date="' + d + '">' + inner + "</td>";
       }).join("");
@@ -981,7 +983,7 @@
       case "unlock-plan": {
         if (!editable()) break;
         st.plan_items = st.plan_items.filter(function (x) { return x.task_id !== id; });
-        commit(); toast("已恢复自动安排");
+        commit(); toast("已取消锁定，恢复自动安排");
         break;
       }
       case "copy-calendar": {
@@ -1116,6 +1118,9 @@
   });
 
   document.addEventListener("dragstart", function (e) {
+    if (e.target.closest && e.target.closest("[data-act='unlock-plan']")) {
+      e.preventDefault(); return;
+    }
     var bar = e.target.closest ? e.target.closest(".gantt-bar") : null;
     if (!bar) return;
     if (!editable()) { e.preventDefault(); return; }

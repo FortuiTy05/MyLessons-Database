@@ -194,6 +194,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .gantt-bar .ic { width: 12px; height: 12px; }
 .gantt-bar.manual { background: var(--bg); color: var(--ink); border: 1px solid var(--ink); }
 .gantt-bar.late { background: var(--danger); }
+.gantt-unlock { display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; margin-left: -3px; padding: 0; border: 0;
+  border-radius: 3px; background: transparent; color: inherit;
+  cursor: pointer; opacity: .75; }
+.gantt-unlock:hover { opacity: 1; background: rgba(127, 127, 127, .22); }
 .gantt-empty { color: var(--ink3); font-size: 12px; }
 
 /* ---------- 每日任务点柱（虚线为平均对照线，不是上限） ---------- */
