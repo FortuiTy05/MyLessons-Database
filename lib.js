@@ -45,7 +45,6 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   };
-  LP.hours = function (v) { return Math.round((Number(v) || 0) * 100) / 100; };
   LP.pct = function (done, total) { return total ? Math.round((done / total) * 10000) / 100 : 0; };
 
   /* ---------- 由导入 JSON 构建运行时状态 ---------- */
@@ -78,7 +77,7 @@
         tasks.push({
           id: tid, semester_id: sem.id, course_id: course.id, requirement_id: rid,
           title: t.title || "未命名任务", note: t.note || "",
-          due_date: t.due_date || exam, estimated_hours: LP.hours(t.estimated_hours),
+          due_date: t.due_date || exam,
           status: "todo", priority_suggested: "P3", priority_manual: null,
           priority_locked: false, completed_at: null
         });
@@ -105,7 +104,6 @@
       tasks: tasks, task_points: points, progress_snapshots: [], plan_items: [],
       blocked_dates: s.blocked_dates || [],
       settings: {
-        daily_available_hours: set0.daily_available_hours == null ? 3 : Number(set0.daily_available_hours),
         reminder_lead_minutes: set0.reminder_lead_minutes == null ? 60 : Number(set0.reminder_lead_minutes),
         ics_token: LP.uid(),
         priority_bands: { p0_max: 1, p1_max: 3, p2_max: 7 },
@@ -202,7 +200,10 @@
     return task.priority_locked && task.priority_manual ? task.priority_manual : task.priority_suggested;
   };
 
-  /* ---------- 自动排程（V1 3.4） ---------- */
+  /* ---------- 自动排程：把未完成任务点平均分摊到复习窗口每一天 ----------
+     口径：不使用学习时长。任务是最小分配单位（整体落在一天），
+           按「每天累计任务点数 ≈ 平均值」把任务依次切分到各天；
+           不设每日上限，所有未完成任务都会被安排。 */
   LP.schedule = function (st) {
     var today = LP.today();
     var sem = LP.activeSemester(st);
@@ -215,7 +216,7 @@
     var end = LP.addDays(exam, -1); // 考试当日不排
     if (LP.diffDays(start, today) > 0) start = today;
     var dates = LP.eachDay(start, end);
-    var cap = Number(st.settings.daily_available_hours) || 3;
+    if (!dates.length) dates = [today];
     var rank = { P0: 0, P1: 1, P2: 2, P3: 3 };
 
     // 建议优先级与状态推导
@@ -232,8 +233,14 @@
     var semTaskIds = {};
     st.tasks.filter(function (t) { return t.semester_id === sem.id; })
       .forEach(function (t) { semTaskIds[t.id] = true; });
-    var semTasks = st.tasks.filter(function (t) { return semTaskIds[t.id]; });
-    var pending = semTasks.filter(function (t) { return t.status !== "done"; });
+    var pending = st.tasks.filter(function (t) {
+      return semTaskIds[t.id] && t.status !== "done";
+    });
+    // 一个任务的份量 = 它尚未完成的任务点数（至少 1，保证无点任务也占一份）
+    function weight(t) {
+      var pr = LP.taskProgress(st, t.id);
+      return Math.max(1, pr.total - pr.done);
+    }
     pending.sort(function (a, b) {
       var ra = rank[LP.effectivePriority(a)], rb = rank[LP.effectivePriority(b)];
       if (ra !== rb) return ra - rb;
@@ -242,13 +249,17 @@
       var db = cb && cb.demand_level === "high" ? 0 : 1;
       if (da !== db) return da - db; // 高需求课程同档内靠前
       if (a.due_date !== b.due_date) return a.due_date < b.due_date ? -1 : 1;
-      var pa = LP.taskProgress(st, a.id), pb = LP.taskProgress(st, b.id);
-      return (pb.total - pb.done) - (pa.total - pa.done);
+      return weight(b) - weight(a);
     });
 
     var load = {};
     dates.forEach(function (d) { load[d] = 0; });
-    // 手动改期并锁定的条目先占住容量，重排跳过
+    var blocked = {};
+    (st.blocked_dates || []).forEach(function (b) { if (b && b.date) blocked[b.date] = true; });
+    var workDates = dates.filter(function (d) { return !blocked[d]; });
+    if (!workDates.length) workDates = dates.slice();
+
+    // 手动改期并锁定的任务先占住它那天的份量，重排不再移动
     var manual = (st.plan_items || []).filter(function (p) {
       return p.locked && p.source === "manual" && semTaskIds[p.task_id];
     });
@@ -258,41 +269,46 @@
       var t = st.tasks.filter(function (x) { return x.id === p.task_id; })[0];
       if (!t || t.status === "done") return;
       if (load[p.planned_start] === undefined) p._outOfWindow = true;
-      else load[p.planned_start] += Number(t.estimated_hours) || 0;
+      else load[p.planned_start] += weight(t);
       assigned[p.task_id] = true;
     });
 
-    var auto = [], overflow = [], late = [];
-    pending.forEach(function (t) {
-      if (assigned[t.id]) return;
-      var h = Number(t.estimated_hours) || 0;
-      var placed = null;
-      for (var i = 0; i < dates.length; i++) {
-        if (load[dates[i]] + h <= cap + 1e-9) {
-          load[dates[i]] += h; placed = dates[i]; break;
-        }
+    var auto = [], late = [];
+    var rest = pending.filter(function (t) { return !assigned[t.id]; });
+    var autoPoints = rest.reduce(function (s, t) { return s + weight(t); }, 0);
+    var D = workDates.length;
+    // 累计目标切分：第 i 天结束时累计点数 ≈ 平均值 × (i+1)
+    var cum = 0, idx = 0;
+    for (var i = 0; i < D; i++) {
+      var goal = Math.round(autoPoints * (i + 1) / D);
+      while (idx < rest.length && cum < goal) {
+        var t = rest[idx++];
+        var d = workDates[i];
+        load[d] += weight(t);
+        cum += weight(t);
+        auto.push({ id: "pi-" + t.id, task_id: t.id, planned_start: d,
+                    planned_end: d, source: "auto", locked: false });
+        if (LP.diffDays(t.due_date, d) > 0) late.push({ task_id: t.id, due: t.due_date, placed: d });
       }
-      if (!placed) { overflow.push(t.id); return; }
-      auto.push({ id: "pi-" + t.id, task_id: t.id, planned_start: placed,
-                  planned_end: placed, source: "auto", locked: false });
-      if (LP.diffDays(t.due_date, placed) > 0) {
-        late.push({ task_id: t.id, due: t.due_date, placed: placed });
-      }
-    });
+    }
+    // 兜底：剩余任务全部落在最后一天（不限制每天分配的任务点）
+    while (idx < rest.length) {
+      var t2 = rest[idx++];
+      var last = workDates[D - 1];
+      load[last] += weight(t2);
+      auto.push({ id: "pi-" + t2.id, task_id: t2.id, planned_start: last,
+                  planned_end: last, source: "auto", locked: false });
+      if (LP.diffDays(t2.due_date, last) > 0) late.push({ task_id: t2.id, due: t2.due_date, placed: last });
+    }
 
     st.plan_items = otherPlans.concat(manual).concat(auto);
-    var totalHours = semTasks.reduce(function (s, t) { return s + (Number(t.estimated_hours) || 0); }, 0);
-    var remainingHours = pending.reduce(function (s, t) { return s + (Number(t.estimated_hours) || 0); }, 0);
-    var capacity = dates.length * cap;
+    var totalPoints = st.task_points.filter(function (p) { return semTaskIds[p.task_id]; }).length;
+    var remainingPoints = pending.reduce(function (s, t) { return s + weight(t); }, 0);
     st.diagnostics = {
-      start: start, end: end, dates: dates, cap: cap, load: load,
-      capacity: LP.hours(capacity), totalHours: LP.hours(totalHours),
-      remainingHours: LP.hours(remainingHours),
-      buffer: LP.hours(capacity - remainingHours),
-      overflow: overflow, late: late,
-      overload: dates.filter(function (d) { return load[d] > cap + 1e-9; })
-        .map(function (d) { return { date: d, hours: LP.hours(load[d]) }; }),
-      zeroBuffer: capacity > 0 && remainingHours >= capacity,
+      start: start, end: end, dates: dates, workDates: workDates,
+      perDay: D ? Math.round(remainingPoints / D * 10) / 10 : 0,
+      totalPoints: totalPoints, remainingPoints: remainingPoints,
+      load: load, late: late,
       outOfWindow: manual.filter(function (p) { return p._outOfWindow; }).length
     };
     return st.diagnostics;
@@ -345,26 +361,26 @@
         tasks.filter(function (t) { return t.requirement_id === r.id; }).forEach(function (t) { ids[t.id] = true; });
         var ps = pts.filter(function (p) { return ids[p.task_id]; });
         var dn = ps.filter(function (p) { return p.done; }).length;
-        var hrs = tasks.filter(function (t) { return t.requirement_id === r.id; })
-          .reduce(function (s, t) { return s + (Number(t.estimated_hours) || 0); }, 0);
-        return { id: r.id, title: r.title, total: ps.length, done: dn,
-                 pct: LP.pct(dn, ps.length), hours: LP.hours(hrs) };
+        return { id: r.id, course_id: r.course_id, title: r.title, total: ps.length, done: dn,
+                 pct: LP.pct(dn, ps.length) };
       });
 
     var overdue = tasks.filter(function (t) { return t.status !== "done" && t.due_date < today; });
-    var dg = st.diagnostics || { dates: [], load: {}, cap: 3, overflow: [], late: [] };
+    var dg = st.diagnostics || { dates: [], load: {}, perDay: 0, late: [] };
     var planByTask = {};
     st.plan_items.forEach(function (p) { planByTask[p.task_id] = p; });
     var todayItems = st.plan_items.filter(function (p) { return p.planned_start === today; })
       .map(function (p) {
         var t = tasks.filter(function (x) { return x.id === p.task_id; })[0];
-        return t ? { task: t, item: p, hours: Number(t.estimated_hours) || 0 } : null;
-      }).filter(Boolean).sort(function (a, b) { return b.hours - a.hours; });
+        if (!t) return null;
+        var pr = LP.taskProgress(st, t.id);
+        return { task: t, item: p, points: Math.max(1, pr.total - pr.done),
+                 done: pr.done, total: pr.total };
+      }).filter(Boolean).sort(function (a, b) { return b.points - a.points; });
 
     var loadByDate = dg.dates.map(function (d) {
       var blocked = (st.blocked_dates || []).filter(function (b) { return b.date === d; })[0];
-      return { date: d, hours: LP.hours(dg.load[d] || 0), cap: dg.cap,
-               over: (dg.load[d] || 0) > dg.cap + 1e-9, blocked: blocked || null };
+      return { date: d, points: dg.load[d] || 0, target: dg.perDay, blocked: blocked || null };
     });
 
     // 优先级 × 紧急度四象限：高优先 = P0/P1；紧急 = 剩余天数 <= 3 或已逾期
@@ -382,36 +398,26 @@
       q.items.push(t);
     });
 
-    // 按周分组求和（工时）
+    // 按周分组求和（计划任务点数）
     var weekMap = {};
     st.plan_items.forEach(function (p) {
       var t = tasks.filter(function (x) { return x.id === p.task_id; })[0];
       if (!t) return;
+      var pr = LP.taskProgress(st, t.id);
       var k = LP.weekKey(p.planned_start);
-      weekMap[k] = (weekMap[k] || 0) + (Number(t.estimated_hours) || 0);
+      weekMap[k] = (weekMap[k] || 0) + Math.max(1, pr.total - pr.done);
     });
-    var weeklyHours = Object.keys(weekMap).sort().map(function (k) {
-      return { week: k, hours: LP.hours(weekMap[k]) };
+    var weeklyPoints = Object.keys(weekMap).sort().map(function (k) {
+      return { week: k, points: weekMap[k] };
     });
 
-    // 偏差清单
+    // 偏差清单：只保留与截止日相关的提醒（时长口径已移除）
     var deviations = [];
     (dg.late || []).forEach(function (x) {
       var t = tasks.filter(function (y) { return y.id === x.task_id; })[0];
       if (t) deviations.push({ type: "late", title: "晚于截止日", task: t.title,
-        detail: "截止 " + x.due + "，安排到 " + x.placed,
+        detail: "截止 " + x.due + "，按均分安排到 " + x.placed,
         courseId: t.course_id, priority: LP.effectivePriority(t) });
-    });
-    (dg.overflow || []).forEach(function (id) {
-      var t = tasks.filter(function (y) { return y.id === id; })[0];
-      if (t) deviations.push({ type: "overflow", title: "排不进复习窗口", task: t.title,
-        detail: "预估 " + t.estimated_hours + " 小时，窗口内无足够空档",
-        courseId: t.course_id, priority: LP.effectivePriority(t) });
-    });
-    (dg.overload || []).forEach(function (x) {
-      deviations.push({ type: "overload", title: "当日超载", task: x.date,
-        detail: "安排 " + x.hours + " 小时，超过每日 " + dg.cap + " 小时",
-        courseId: null, priority: null });
     });
 
     // 计划基线：按复习窗口天数线性推进（简单差值，非预测模型）
@@ -419,7 +425,7 @@
     var elapsed = n ? Math.min(n, Math.max(0, LP.diffDays(dg.start, today) + 1)) : 0;
     var baselinePct = n ? Math.min(100, Math.round((elapsed / n) * 10000) / 100) : 0;
 
-    var riskCount = overdue.length + (dg.overflow || []).length + (dg.late || []).length + (dg.overload || []).length;
+    var riskCount = overdue.length + (dg.late || []).length;
 
     var out = {
       sem: sem, today: today, total: total, done: done, pct: LP.pct(done, total),
@@ -428,7 +434,7 @@
       tasksDoing: tasks.filter(function (t) { return t.status === "doing"; }).length,
       overdue: overdue, byCourse: byCourse, byRequirement: byRequirement,
       todayItems: todayItems, loadByDate: loadByDate, quadrants: quadrants,
-      weeklyHours: weeklyHours, deviations: deviations, baselinePct: baselinePct,
+      weeklyPoints: weeklyPoints, deviations: deviations, baselinePct: baselinePct,
       snapshots: st.progress_snapshots.filter(function (s) { return s.semester_id === sem.id; }),
       riskCount: riskCount,
       diagnostics: dg
@@ -466,21 +472,20 @@
       if (!tgMap[cid]) {
         var c = st.courses.filter(function (y) { return y.id === cid; })[0] || {};
         tgMap[cid] = { id: cid, name: c.name || "未命名课程", code: c.code || "",
-          taskCount: 0, hours: 0, donePoints: 0, totalPoints: 0, reqIds: {} };
+          taskCount: 0, points: 0, donePoints: 0, totalPoints: 0, reqIds: {} };
         tgOrder.push(cid);
       }
       var g2 = tgMap[cid];
       g2.taskCount += 1;
-      g2.hours += x.hours;
-      var pr = LP.taskProgress(st, x.task.id);
-      g2.donePoints += pr.done;
-      g2.totalPoints += pr.total;
+      g2.points += x.points;
+      g2.donePoints += x.done;
+      g2.totalPoints += x.total;
       g2.reqIds[x.task.requirement_id] = true;
     });
     out.todayByCourse = tgOrder.map(function (cid) {
       var g2 = tgMap[cid];
       return { id: g2.id, name: g2.name, code: g2.code, taskCount: g2.taskCount,
-        hours: LP.hours(g2.hours), donePoints: g2.donePoints, totalPoints: g2.totalPoints,
+        points: g2.points, donePoints: g2.donePoints, totalPoints: g2.totalPoints,
         pct: LP.pct(g2.donePoints, g2.totalPoints), moduleCount: Object.keys(g2.reqIds).length };
     });
     return out;
@@ -488,7 +493,7 @@
 
   /* ---------- 导入校验 ---------- */
   LP.validateImport = function (obj) {
-    var errors = [], modules = 0, taskCount = 0, pointCount = 0, hourSum = 0;
+    var errors = [], modules = 0, taskCount = 0, pointCount = 0;
     if (!obj || typeof obj !== "object" || Array.isArray(obj)) errors.push("文件内容不是有效的对象");
     else {
       if (typeof obj.semester !== "string" || !obj.semester.trim()) errors.push("缺少学期名称");
@@ -504,8 +509,6 @@
             var tag = "范围 " + (i + 1) + " / 任务 " + (j + 1);
             if (!t.title) errors.push(tag + " 缺少标题");
             if (!/^\d{4}-\d{2}-\d{2}$/.test(t.due_date || "")) errors.push(tag + " 的截止日期格式应为 YYYY-MM-DD");
-            if (typeof t.estimated_hours !== "number" || isNaN(t.estimated_hours)) errors.push(tag + " 缺少预估工时");
-            else hourSum += t.estimated_hours;
             if (!Array.isArray(t.points) || !t.points.length) errors.push(tag + " 没有任务点");
             else pointCount += t.points.length;
           });
@@ -514,7 +517,7 @@
     }
     return {
       ok: errors.length === 0, errors: errors,
-      summary: { modules: modules, tasks: taskCount, points: pointCount, hours: LP.hours(hourSum) },
+      summary: { modules: modules, tasks: taskCount, points: pointCount },
       preview: (obj && Array.isArray(obj.requirements) ? obj.requirements.slice(0, 3) : [])
     };
   };
