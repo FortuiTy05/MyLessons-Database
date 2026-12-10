@@ -206,8 +206,11 @@
   LP.schedule = function (st) {
     var today = LP.today();
     var sem = LP.activeSemester(st);
-    var course = st.courses.filter(function (c) { return c.semester_id === sem.id; })[0];
-    var exam = (course && course.exam_date) || sem.end_date || today;
+    // 多课程共用一个学期：复习窗口覆盖到最晚的那门考试
+    var semCourses = st.courses.filter(function (c) { return c.semester_id === sem.id; });
+    var exam = semCourses.reduce(function (a, c) {
+      return c.exam_date && c.exam_date > a ? c.exam_date : a;
+    }, sem.end_date || today);
     var start = sem.start_date || today;
     var end = LP.addDays(exam, -1); // 考试当日不排
     if (LP.diffDays(start, today) > 0) start = today;
